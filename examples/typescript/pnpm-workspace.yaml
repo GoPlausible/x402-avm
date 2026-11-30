@@ -9,8 +9,6 @@ packages:
   - "legacy/fullstack/*"
   - "legacy/dynamic_agent"
   - "legacy/agent"
-  # legacy/mcp-embedded-wallet is left out of the workspace: its Electron and
-  # node-gyp dependencies block `pnpm install` for every other example.
   - "legacy/mpc"
   - "../../typescript/packages/core"
   - "../../typescript/packages/extensions"

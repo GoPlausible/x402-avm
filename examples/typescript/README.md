@@ -37,7 +37,6 @@ Examples of different client implementations for interacting with X402 services:
 ### MCP
 
 - `mcp/` - MCP server that makes paid API requests via `x402-axios` (Claude Desktop compatible).
-- `mcp-embedded-wallet/` - Electron-based MCP server with an embedded wallet that signs requests via IPC.
 
 ### Facilitator
 
