@@ -20,14 +20,17 @@
   "compatibility_flags": ["nodejs_compat"],
 
   // Environment variables: all public (payee addresses, a bare https
-  // facilitator URL). This Worker holds no secrets. For local dev, create a
-  // `.dev.vars` file (see .dev.vars.example); for production, uncomment:
-  // "vars": {
-  //   "EVM_ADDRESS": "",
-  //   "SVM_ADDRESS": "",
-  //   "AVM_ADDRESS": "",
-  //   "FACILITATOR_URL": "",
-  // },
+  // facilitator URL). This Worker holds no secrets. These are GoPlausible's
+  // values for example.x402.goplausible.xyz (its treasury addresses): put your
+  // own addresses here before deploying a copy. Keep them in this block, not
+  // in the dashboard: `wrangler deploy` replaces dashboard variables with this
+  // block. For local dev, `.dev.vars` (see .dev.vars.example) overrides them.
+  "vars": {
+    "EVM_ADDRESS": "0xDa85FaaB77cf5Ee18F1b0DaE500A2432850D3A1b",
+    "SVM_ADDRESS": "Ek7KWCKKqXDSDfNT1wapejrXvi4X5ot3PrVkb6GA7f6e",
+    "AVM_ADDRESS": "UTI7PAASILRDA3ISHY5M7J7LNRX2AIVQJWI7ZKCCGKVLMFD3VPR5PWSZ4I",
+    "FACILITATOR_URL": "https://facilitator.goplausible.xyz",
+  },
 
   // Static assets served from public/ (favicon, logo)
   "assets": {

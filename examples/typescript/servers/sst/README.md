@@ -121,13 +121,13 @@ SST's `dev` mode runs your Lambda function locally via a live development tunnel
 ### 4. Deploy to AWS
 
 ```bash
-pnpm deploy
+pnpm run deploy
 ```
 
 The deployed API Gateway URL is printed at the end of deployment. For production deployments use:
 
 ```bash
-pnpm deploy --stage production
+pnpm run deploy --stage production
 ```
 
 ### 5. Remove stack

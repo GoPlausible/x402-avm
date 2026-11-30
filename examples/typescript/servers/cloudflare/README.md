@@ -100,8 +100,12 @@ AVM_ADDRESS=YourAlgorandAddress
 FACILITATOR_URL=https://facilitator.goplausible.xyz
 ```
 
-For production, put the same values in the `vars` block of `wrangler.jsonc` (uncomment it), so
-they are versioned with the code and visible in the Worker's settings.
+For production, the values live in the `vars` block of `wrangler.jsonc`, so they are versioned
+with the code and visible in the Worker's settings. The block in this repository holds
+GoPlausible's own values for `example.x402.goplausible.xyz` (its treasury addresses): replace
+them with yours before you deploy a copy. Don't set the variables in the Cloudflare dashboard
+instead: `wrangler deploy` replaces dashboard variables with the config's `vars` block, so the
+next deploy would drop them.
 
 - A network is offered only when its address is set. Without any address, or without a usable
   `FACILITATOR_URL`, the paid routes answer `503` instead of a 402 nobody can pay.
@@ -121,8 +125,11 @@ The worker starts at `http://localhost:8787`.
 ### Deploy
 
 ```bash
-pnpm --filter cloudflare-x402-example deploy
+pnpm --filter cloudflare-x402-example run deploy
 ```
+
+`run` matters: without it, `pnpm deploy` is pnpm's own command for copying a workspace package
+into a folder, not this package's `deploy` script.
 
 ## Testing with an x402 client
 
