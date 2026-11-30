@@ -203,7 +203,7 @@ ${THEME_TOGGLE}
 
 function footer(): string {
   return `<footer><div class="foot">
-<span>Facilitator by <a href="${LINKS.goplausible}" ${EXT}>GoPlausible</a> &middot; Read more about <a href="${LINKS.x402OnAlgorand}" ${EXT}>The x402 on Algorand</a></span>
+<span>Built by <a href="${LINKS.goplausible}" ${EXT}>GoPlausible</a> &middot; Read more about <a href="${LINKS.x402OnAlgorand}" ${EXT}>The x402 on Algorand</a></span>
 <span class="badge">TESTNET</span>
 </div></footer>`;
 }
@@ -288,8 +288,7 @@ serving the response. No accounts, no sessions, no API keys.
 <p class="lead">
 All endpoints below run on <strong>testnet</strong> networks and cost
 <strong>${esc(price)}</strong> per request. Payment verification and settlement is handled
-by the <a href="${LINKS.goplausible}" ${EXT}>GoPlausible</a>
-<a href="${LINKS.facilitator}" ${EXT}>facilitator</a>.
+by the <a href="${LINKS.facilitator}" ${EXT}>GoPlausible facilitator</a>.
 Each route accepts all three networks but presents its primary network first.
 </p>
 </section>
