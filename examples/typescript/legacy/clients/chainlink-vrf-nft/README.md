@@ -55,8 +55,9 @@ This example involves three components running concurrently:
    PRIVATE_KEY=0xYOUR_CLIENT_PRIVATE_KEY
 
    # HTTP RPC endpoint for the blockchain network (e.g., Base Sepolia)
-   # Must be accessible by all components
-   PROVIDER_URL=https://base-sepolia.g.alchemy.com/v2/YOUR_ALCHEMY_KEY
+   # Must be accessible by all components. The public endpoint needs no key;
+   # avoid provider URLs that embed an API key, since URLs end up in logs.
+   PROVIDER_URL=https://sepolia.base.org
    ```
 
 ## Running the Example

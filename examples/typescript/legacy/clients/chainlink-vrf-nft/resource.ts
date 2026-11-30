@@ -145,7 +145,9 @@ app.post("/request-mint", async c => {
   try {
     const paymentHeaderJson = Buffer.from(paymentHeaderBase64, "base64").toString("utf-8");
     paymentHeader = JSON.parse(paymentHeaderJson);
-    console.log("DEBUG: Decoded X-PAYMENT header:", JSON.stringify(paymentHeader, null, 2)); // Log the decoded payment header
+    // The decoded header holds a signed authorization (a bearer credential until
+    // settled): log its scheme and network only, never the payload.
+    console.log(`DEBUG: X-PAYMENT header decoded (scheme=${paymentHeader.scheme}, network=${paymentHeader.network})`);
     // Basic validation - check network name now
     if (
       paymentHeader.scheme !== SCHEME ||
@@ -155,7 +157,7 @@ app.post("/request-mint", async c => {
       throw new Error("Invalid or incomplete payment header content.");
     }
   } catch (err: any) {
-    console.error("ERROR ResourceServer: Error decoding/parsing X-PAYMENT header:", err);
+    console.error("ERROR ResourceServer: Error decoding/parsing X-PAYMENT header:", err?.message ?? String(err));
     return c.json({ error: "Invalid payment header format.", details: err.message }, 400);
   }
 

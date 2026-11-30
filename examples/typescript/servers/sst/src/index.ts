@@ -101,18 +101,16 @@ const routes = {
 const app = new Hono();
 
 // --- Global request/response logging middleware ---
+// Logs never carry payment payloads, query strings, user agents or stack
+// traces: a signed payment header is a bearer credential until it settles, and
+// URLs can carry keys. Headers are logged by presence and length only.
 app.use("/*", async (c, next) => {
   const start = Date.now();
   const method = c.req.method;
   const path = c.req.path;
-  const url = c.req.url;
   const requestId = crypto.randomUUID().slice(0, 8);
 
   console.log(`[x402] [${requestId}] --> ${method} ${path}`);
-  console.log(`[x402] [${requestId}]     URL: ${url}`);
-  console.log(
-    `[x402] [${requestId}]     User-Agent: ${c.req.header("user-agent") ?? "(none)"}`,
-  );
   console.log(
     `[x402] [${requestId}]     Accept: ${c.req.header("accept") ?? "(none)"}`,
   );
@@ -121,10 +119,12 @@ app.use("/*", async (c, next) => {
   const xPayment = c.req.header("x-payment");
   if (paymentSig) {
     console.log(
-      `[x402] [${requestId}]     PAYMENT-SIGNATURE: ${paymentSig}`,
+      `[x402] [${requestId}]     PAYMENT-SIGNATURE: present (${paymentSig.length} chars)`,
     );
   } else if (xPayment) {
-    console.log(`[x402] [${requestId}]     X-PAYMENT: ${xPayment}`);
+    console.log(
+      `[x402] [${requestId}]     X-PAYMENT: present (${xPayment.length} chars)`,
+    );
   } else {
     console.log(`[x402] [${requestId}]     Payment header: (none)`);
   }
@@ -139,9 +139,6 @@ app.use("/*", async (c, next) => {
     console.error(
       `[x402] [${requestId}]     Error: ${err instanceof Error ? err.message : String(err)}`,
     );
-    if (err instanceof Error && err.stack) {
-      console.error(`[x402] [${requestId}]     Stack: ${err.stack}`);
-    }
     throw err;
   }
 

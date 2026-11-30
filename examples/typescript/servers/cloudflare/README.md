@@ -1,6 +1,6 @@
 # x402 Cloudflare Worker Example Server
 
-A multi-chain x402 resource server running on [Cloudflare Workers](https://workers.cloudflare.com/), built with [Hono](https://hono.dev/) and the `@x402-avm` SDK. It provides pay-per-request API endpoints protected by the x402 payment protocol across **Algorand (AVM)**, **Ethereum / Base Sepolia (EVM)**, and **Solana Devnet (SVM)**.
+A multi-chain x402 resource server running on [Cloudflare Workers](https://workers.cloudflare.com/), built with [Hono](https://hono.dev/) and the upstream `@x402` packages. It provides pay-per-request API endpoints protected by the x402 payment protocol across **Algorand (AVM)**, **Ethereum / Base Sepolia (EVM)**, and **Solana Devnet (SVM)**.
 
 A live instance is deployed at **[example.x402.goplausible.xyz](https://example.x402.goplausible.xyz)**.
 
@@ -45,11 +45,11 @@ Each protected endpoint returns a styled HTML page confirming payment verificati
 
 ### Bazaar discovery
 
-The weather endpoints include [Bazaar discovery extensions](https://github.com/GoPlausible/x402-avm/tree/main/typescript/packages/extensions) in their 402 response, providing input/output schemas so AI agents and automated clients can discover what the API expects and returns.
+The weather endpoints include [Bazaar discovery extensions](https://www.npmjs.com/package/@x402/extensions) in their 402 response, providing input/output schemas so AI agents and automated clients can discover what the API expects and returns.
 
 ## How it works
 
-The server registers three payment schemes — `ExactAvmScheme`, `ExactEvmScheme`, and `ExactSvmScheme` — with an `x402ResourceServer` from `@x402-avm/hono`. A `paymentMiddleware` intercepts all requests, checks the route configuration, and either returns 402 or verifies the attached payment before passing through to the route handler.
+The server registers three payment schemes — `ExactAvmScheme`, `ExactEvmScheme`, and `ExactSvmScheme` — with an `x402ResourceServer` from `@x402/hono`. A `paymentMiddleware` intercepts all requests, checks the route configuration, and either returns 402 or verifies the attached payment before passing through to the route handler.
 
 ```
 Client                  Cloudflare Worker                Facilitator
@@ -84,13 +84,14 @@ pnpm install
 
 ### Configure
 
-Copy the example environment file and fill in your values:
+All four values are public: three payee addresses and the facilitator URL. The Worker needs no
+secrets, and no private key ever belongs in it.
+
+For local development, copy the template and fill in your addresses:
 
 ```bash
 cp .dev.vars.example .dev.vars
 ```
-
-Edit `.dev.vars`:
 
 ```ini
 EVM_ADDRESS=0xYourEvmAddress
@@ -99,14 +100,15 @@ AVM_ADDRESS=YourAlgorandAddress
 FACILITATOR_URL=https://facilitator.goplausible.xyz
 ```
 
-For production, set these as Cloudflare Worker secrets:
+For production, put the same values in the `vars` block of `wrangler.jsonc` (uncomment it), so
+they are versioned with the code and visible in the Worker's settings.
 
-```bash
-wrangler secret put EVM_ADDRESS
-wrangler secret put SVM_ADDRESS
-wrangler secret put AVM_ADDRESS
-wrangler secret put FACILITATOR_URL
-```
+- A network is offered only when its address is set. Without any address, or without a usable
+  `FACILITATOR_URL`, the paid routes answer `503` instead of a 402 nobody can pay.
+- `FACILITATOR_URL` must be a bare `https://` URL with no query string or credentials. If a
+  facilitator needs authentication, send it in request headers (`createAuthHeaders` on
+  `HTTPFacilitatorClient`), never in the URL: outgoing request URLs are recorded in the zone's
+  analytics.
 
 ### Run locally
 
@@ -124,20 +126,23 @@ pnpm --filter cloudflare-x402-example deploy
 
 ## Testing with an x402 client
 
-Use any x402-compatible client to test the endpoints. For example, with the `@x402-avm/fetch` client:
+Use any x402-compatible client to test the endpoints. For example, with `@x402/fetch` paying on
+Algorand TestNet:
 
 ```typescript
-import { wrapFetch } from "@x402-avm/fetch";
-import { ExactAvmScheme } from "@x402-avm/avm/exact/client";
+import { x402Client, wrapFetchWithPayment } from "@x402/fetch";
+import { toClientAvmSigner } from "@x402/avm";
+import { ExactAvmScheme } from "@x402/avm/exact/client";
 
-const payFetch = wrapFetch(fetch, {
-  avmPrivateKey: process.env.AVM_PRIVATE_KEY,
-  schemes: [new ExactAvmScheme()],
-});
+// The paying wallet's key stays on the client side, never in the Worker.
+const client = new x402Client().register(
+  "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe", // Algorand TestNet (CAIP-2)
+  new ExactAvmScheme(toClientAvmSigner(process.env.AVM_PRIVATE_KEY!)),
+);
+const payFetch = wrapFetchWithPayment(fetch, client);
 
 const res = await payFetch("https://example.x402.goplausible.xyz/avm/weather");
-const data = await res.json();
-console.log(data);
+console.log(await res.json());
 // { report: { weather: "sunny", temperature: 70 } }
 ```
 
@@ -153,12 +158,32 @@ curl -i -H "PAYMENT-SIGNATURE: <base64-payment-json>" \
   https://example.x402.goplausible.xyz/avm/weather
 ```
 
+## Security
+
+- **Geo-restrictions.** Requests from North Korea, Iran, Cuba, Syria and Ukraine's Crimea,
+  Sevastopol, Donetsk and Luhansk regions get `451`, following the upstream x402 site's
+  geolocation middleware (`src/geo.ts`).
+- **Logs without secrets.** A signed payment header is a bearer credential until it settles, so
+  the logging middleware records only the path and whether a payment header was present, with
+  its length. No URLs, query strings, user agents or stack traces; error messages have URLs cut
+  down to their origin. Workers Logs keeps these console lines, and per-request invocation
+  records are off (`wrangler.jsonc`).
+- **Bounded input.** Payment headers over 16 KiB are refused with `431` before they reach the
+  facilitator.
+- **Fail closed.** Missing configuration gives `503`, never a free or unpayable resource.
+- **Only your own hostnames.** `workers_dev` and `preview_urls` are off, so the Worker answers
+  only on the routes or custom domain you give it.
+- **Pinned dependencies.** Exact versions, install scripts off in the examples workspace
+  (`allowBuilds` in `pnpm-workspace.yaml`). Scan dependency changes before installing them, and
+  deploy only from a clean, current checkout.
+
 ## Project structure
 
 ```
 cloudflare/
   src/
     index.ts          # Hono app with payment middleware, routes, and landing page
+    geo.ts            # Geo-restrictions (451)
   public/
     favicon.ico       # Site favicon
     goPlausible-logo-type-h.png   # GoPlausible logo

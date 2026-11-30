@@ -32,3 +32,11 @@ TASK.md
 skills/
 REVIEW_PROMPT.md
 /cloudflare/*
+
+# Local secrets and tool state (never committed)
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.wrangler/
+.notes/
+.archive/

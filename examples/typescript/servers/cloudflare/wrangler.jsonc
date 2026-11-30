@@ -2,11 +2,26 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "x402-cloudflare-example",
   "main": "src/index.ts",
+  // Serve only on your own routes / custom domain: no public *.workers.dev
+  // address and no per-version preview URLs that would bypass them.
+  "workers_dev": false,
+  "preview_urls": false,
+  // Workers Logs: only the console lines, which never carry payment payloads,
+  // URLs or user agents (see src/index.ts). Per-request invocation records are
+  // off because they can hold request metadata such as headers, and a signed
+  // PAYMENT-SIGNATURE header is a bearer credential until it settles.
+  "observability": {
+    "enabled": true,
+    "logs": { "invocation_logs": false }
+  },
+  // Logpush needs the Workers Paid plan and a Logpush job; drop it on Free.
+  "logpush": true,
   "compatibility_date": "2025-03-01",
   "compatibility_flags": ["nodejs_compat"],
 
-  // Environment variables — set secrets via `wrangler secret put <NAME>`
-  // For local dev, create a `.dev.vars` file (see .dev.vars.example)
+  // Environment variables: all public (payee addresses, a bare https
+  // facilitator URL). This Worker holds no secrets. For local dev, create a
+  // `.dev.vars` file (see .dev.vars.example); for production, uncomment:
   // "vars": {
   //   "EVM_ADDRESS": "",
   //   "SVM_ADDRESS": "",

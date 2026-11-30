@@ -1,10 +1,11 @@
-import { paymentMiddleware, x402ResourceServer } from "@x402-avm/hono";
-import { ExactEvmScheme } from "@x402-avm/evm/exact/server";
-import { ExactSvmScheme } from "@x402-avm/svm/exact/server";
-import { ExactAvmScheme } from "@x402-avm/avm/exact/server";
-import { HTTPFacilitatorClient } from "@x402-avm/core/server";
-import { declareDiscoveryExtension } from "@x402-avm/extensions/bazaar";
+import { paymentMiddleware, x402ResourceServer } from "@x402/hono";
+import { ExactEvmScheme } from "@x402/evm/exact/server";
+import { ExactSvmScheme } from "@x402/svm/exact/server";
+import { ExactAvmScheme } from "@x402/avm/exact/server";
+import { HTTPFacilitatorClient } from "@x402/core/server";
+import { declareDiscoveryExtension } from "@x402/extensions/bazaar";
 import { Hono, type Context } from "hono";
+import { GEO_BLOCK_MESSAGE, isGeoBlocked } from "./geo";
 
 type Bindings = {
   EVM_ADDRESS: string;
@@ -15,31 +16,68 @@ type Bindings = {
 
 const app = new Hono<{ Bindings: Bindings }>();
 
-function createPaymentMiddleware(env: Bindings) {
-  const facilitatorClient = new HTTPFacilitatorClient({ url: env.FACILITATOR_URL });
+/** Paths behind the paywall (see `routes` below). */
+const PAID_PATHS = new Set([
+  "/avm/weather",
+  "/evm/weather",
+  "/svm/weather",
+  "/avm/protected",
+  "/evm/protected",
+  "/svm/protected",
+]);
 
-  const avm = {
-    scheme: "exact",
-    price: "$0.001",
-    network: "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=" as const,
-    payTo: env.AVM_ADDRESS,
-  };
-  const evm = {
-    scheme: "exact",
-    price: "$0.001",
-    network: "eip155:84532" as const,
-    payTo: env.EVM_ADDRESS,
-  };
-  const svm = {
-    scheme: "exact",
-    price: "$0.001",
-    network: "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1" as const,
-    payTo: env.SVM_ADDRESS,
-  };
+/** A signed payment header is a few KB at most; anything larger is refused unread. */
+const MAX_PAYMENT_HEADER_BYTES = 16 * 1024;
 
-  const avmAccepts = [avm, evm, svm];
-  const evmAccepts = [evm, avm, svm];
-  const svmAccepts = [svm, avm, evm];
+/** Config values are public (addresses, a URL); blank or whitespace counts as unset. */
+function setting(value: string | undefined): string {
+  return (value ?? "").trim();
+}
+
+/**
+ * The facilitator URL must be a bare https URL: no credentials and no query
+ * string. Keys never travel in URLs (outgoing request URLs are recorded in the
+ * zone's analytics); a facilitator that needs auth gets it in headers.
+ */
+function facilitatorUrlOf(env: Bindings): string | null {
+  const raw = setting(env.FACILITATOR_URL);
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || url.username || url.password || url.search) return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+/** Error text for logs: name and message, with any URL cut down to its origin. */
+function safeErrText(err: unknown): string {
+  const name = err instanceof Error ? err.name : "Error";
+  const message = err instanceof Error ? err.message : String(err);
+  const redacted = message.replace(/https?:\/\/[^\s"'<>]+/g, (u) => {
+    try {
+      return new URL(u).origin;
+    } catch {
+      return "<url>";
+    }
+  });
+  return `${name}: ${redacted.slice(0, 300)}`;
+}
+
+function createPaymentMiddleware(env: Bindings, facilitatorUrl: string) {
+  const facilitatorClient = new HTTPFacilitatorClient({ url: facilitatorUrl });
+
+  // A network is offered only when its payee address is configured.
+  const offer = (network: `${string}:${string}`, payTo: string) =>
+    payTo ? { scheme: "exact", price: "$0.001", network, payTo } : null;
+  const avm = offer("algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe", setting(env.AVM_ADDRESS));
+  const evm = offer("eip155:84532", setting(env.EVM_ADDRESS));
+  const svm = offer("solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", setting(env.SVM_ADDRESS));
+  const present = <T>(list: Array<T | null>): T[] => list.filter((x): x is T => x !== null);
+
+  const avmAccepts = present([avm, evm, svm]);
+  const evmAccepts = present([evm, avm, svm]);
+  const svmAccepts = present([svm, avm, evm]);
 
   const weatherExtensions = {
     ...declareDiscoveryExtension({
@@ -57,7 +95,7 @@ function createPaymentMiddleware(env: Bindings) {
   const server = new x402ResourceServer(facilitatorClient)
     .register("eip155:84532", new ExactEvmScheme())
     .register("solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", new ExactSvmScheme())
-    .register("algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=", new ExactAvmScheme());
+    .register("algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe", new ExactAvmScheme());
 
   const routes = {
     "GET /avm/weather": {
@@ -98,27 +136,37 @@ function createPaymentMiddleware(env: Bindings) {
   return paymentMiddleware(routes, server);
 }
 
+// --- Geo-restrictions (see src/geo.ts): answered before anything else ---
+app.use("/*", async (c, next) => {
+  const cf = c.req.raw.cf;
+  const country = typeof cf?.country === "string" ? cf.country : null;
+  const region = typeof cf?.regionCode === "string" ? cf.regionCode : null;
+  if (isGeoBlocked(country, region)) {
+    return c.text(GEO_BLOCK_MESSAGE, 451);
+  }
+  await next();
+});
+
 // --- Global request/response logging middleware ---
+// Logs never carry payment payloads, query strings, user agents or stack
+// traces: a signed payment header is a bearer credential until it settles, and
+// URLs can carry keys. Headers are logged by presence and length only.
 app.use("/*", async (c, next) => {
   const start = Date.now();
   const method = c.req.method;
   const path = c.req.path;
-  const url = c.req.url;
-  const requestId = crypto.randomUUID().slice(0, 8);
 
   // Log incoming request
   console.log(`[x402] --> ${method} ${path}`);
-  console.log(`[x402]     URL: ${url}`);
-  console.log(`[x402]     User-Agent: ${c.req.header("user-agent") ?? "(none)"}`);
   console.log(`[x402]     Accept: ${c.req.header("accept") ?? "(none)"}`);
 
-  // Log payment-related headers
+  // Log payment-related headers (presence and length only)
   const paymentSig = c.req.header("payment-signature");
   const xPayment = c.req.header("x-payment");
   if (paymentSig) {
-    console.log(`[x402]     PAYMENT-SIGNATURE: ${paymentSig}`);
+    console.log(`[x402]     PAYMENT-SIGNATURE: present (${paymentSig.length} chars)`);
   } else if (xPayment) {
-    console.log(`[x402]     X-PAYMENT: ${xPayment}`);
+    console.log(`[x402]     X-PAYMENT: present (${xPayment.length} chars)`);
   } else {
     console.log(`[x402]     Payment header: (none)`);
   }
@@ -128,10 +176,7 @@ app.use("/*", async (c, next) => {
   } catch (err) {
     const elapsed = Date.now() - start;
     console.error(`[x402] !!! ${method} ${path} threw after ${elapsed}ms`);
-    console.error(`[x402]     Error: ${err instanceof Error ? err.message : String(err)}`);
-    if (err instanceof Error && err.stack) {
-      console.error(`[x402]     Stack: ${err.stack}`);
-    }
+    console.error(`[x402]     Error: ${safeErrText(err)}`);
     throw err;
   }
 
@@ -161,8 +206,25 @@ app.use("/*", async (c, next) => {
 
 // --- Payment middleware (applied after logging) ---
 app.use("/*", async (c, next) => {
+  if (!PAID_PATHS.has(c.req.path)) return next();
+
+  // Oversized payment headers are refused before they reach the facilitator.
+  const header = c.req.header("payment-signature") ?? c.req.header("x-payment") ?? "";
+  if (header.length > MAX_PAYMENT_HEADER_BYTES) {
+    return c.json({ error: "payment_header_too_large" }, 431);
+  }
+
+  // Fail closed: without a usable facilitator URL or any payee, a paid route
+  // answers 503 instead of issuing a 402 nobody can pay (or serving for free).
+  const facilitatorUrl = facilitatorUrlOf(c.env);
+  const hasPayee = [c.env.AVM_ADDRESS, c.env.EVM_ADDRESS, c.env.SVM_ADDRESS].some((v) => setting(v));
+  if (!facilitatorUrl || !hasPayee) {
+    console.error("[x402] payment configuration incomplete: FACILITATOR_URL (bare https URL) and at least one payee address are required");
+    return c.json({ error: "payment_not_configured" }, 503);
+  }
+
   console.log(`[x402] Running payment middleware for ${c.req.method} ${c.req.path}`);
-  const middleware = createPaymentMiddleware(c.env);
+  const middleware = createPaymentMiddleware(c.env, facilitatorUrl);
   return middleware(c, next);
 });
 

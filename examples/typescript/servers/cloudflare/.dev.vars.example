@@ -1,5 +1,7 @@
-# Copy this file to .dev.vars for local development
-# For production, set these as secrets: wrangler secret put <NAME>
+# Copy this file to .dev.vars for local development.
+# All values are public (payee addresses, a bare https facilitator URL with no
+# key or query string). For production, put them in the "vars" block of
+# wrangler.jsonc. This Worker needs no secrets; never put a private key here.
 
 EVM_ADDRESS=
 SVM_ADDRESS=
