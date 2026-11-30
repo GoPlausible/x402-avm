@@ -189,7 +189,8 @@ curl -i -H "PAYMENT-SIGNATURE: <base64-payment-json>" \
 ```
 cloudflare/
   src/
-    index.ts          # Hono app with payment middleware, routes, and landing page
+    index.ts          # Hono app with payment middleware and routes
+    views.ts          # HTML pages: landing, paid content, and the browser 402 page
     geo.ts            # Geo-restrictions (451)
   public/
     favicon.ico       # Site favicon
